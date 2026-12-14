@@ -37,9 +37,9 @@
       <div class="date-row">
         <div><h2>{{ day.day }} de {{ month }} de {{ day.year }}</h2><p>{{ weekday }}</p></div>
         <nav aria-label="Escolher dia">
-          {% if yesterday.year >= 1900 %}<a aria-label="Dia anterior" href="{{ url_for('agenda', day=yesterday) }}">{{ icon('prev') }}</a>{% endif %}
-          <a href="{{ url_for('agenda') }}">Hoje</a>
-          {% if tomorrow.year <= 2100 %}<a aria-label="Dia seguinte" href="{{ url_for('agenda', day=tomorrow) }}">{{ icon('next') }}</a>{% endif %}
+          {% if yesterday.year >= 1900 %}<a aria-label="Dia anterior" href="{{ url_for('agenda', day=yesterday, q=query or None) }}">{{ icon('prev') }}</a>{% endif %}
+          <a href="{{ url_for('agenda', q=query or None) }}">Hoje</a>
+          {% if tomorrow.year <= 2100 %}<a aria-label="Dia seguinte" href="{{ url_for('agenda', day=tomorrow, q=query or None) }}">{{ icon('next') }}</a>{% endif %}
         </nav>
       </div>
       <div class="chart" aria-label="Ocupação por antena em UTC">
@@ -57,7 +57,12 @@
         <div class="legend"><span>Livre</span><span>Reservado</span></div>
       </div>
       <div class="list">
-        <h3>Reservas do dia <span>{{ bookings|length }}</span></h3>
+        <h3>Reservas do dia <span>{{ bookings|length }}</span><a class="export" href="{{ url_for('export_day', day=day) }}">Exportar CSV</a></h3>
+        <form method="get" class="filter" action="{{ url_for('agenda') }}">
+          <input type="hidden" name="day" value="{{ day }}">
+          <input type="search" name="q" value="{{ query }}" placeholder="Filtrar por satélite" aria-label="Filtrar por satélite">
+          <button type="submit">Pesquisar</button>
+        </form>
         {% for b in bookings %}
         <article id="b{{ b.id }}">
           <div><strong>{{ b.satellite }}</strong><p>{{ b.antenna }}</p></div>

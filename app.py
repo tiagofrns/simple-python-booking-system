@@ -1,5 +1,7 @@
 """Agenda local de uma estação terrestre. Todos os horários são UTC."""
 
+import csv
+import os
 import secrets
 import sqlite3
 from contextlib import closing
@@ -7,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from markupsafe import Markup
 
 ANTENNAS = ("ANT-01", "ANT-02", "ANT-03")
 MONTHS = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
@@ -28,6 +31,8 @@ def create_app(database=None):
     app.secret_key = secrets.token_hex(32)
     path = Path(database) if database else Path(app.instance_path) / "agenda.sqlite"
     path.parent.mkdir(parents=True, exist_ok=True)
+    export_dir = path.parent / "exports"
+    export_dir.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS bookings (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,10 +54,17 @@ def create_app(database=None):
         today = datetime.now(timezone.utc).date().isoformat()
         day = parse_day(request.args.get("day", today))
         tomorrow = day + timedelta(days=1)
+        query = request.args.get("q", "").strip()
         with closing(sqlite3.connect(path)) as db:
             db.row_factory = sqlite3.Row
-            rows = db.execute("""SELECT * FROM bookings WHERE start < ? AND end > ?
-                                 ORDER BY start, antenna""", (tomorrow.isoformat(), day.isoformat())).fetchall()
+            bounds = (tomorrow.isoformat(), day.isoformat())
+            if query:
+                rows = db.execute(f"""SELECT * FROM bookings
+                    WHERE start < ? AND end > ? AND satellite LIKE '%{query}%'
+                    ORDER BY start, antenna""", bounds).fetchall()
+            else:
+                rows = db.execute("""SELECT * FROM bookings WHERE start < ? AND end > ?
+                                     ORDER BY start, antenna""", bounds).fetchall()
         bookings = []
         for row in rows:
             start = datetime.fromisoformat(row["start"])
@@ -61,10 +73,12 @@ def create_app(database=None):
             left = 100 * (max(day, start) - day) / timedelta(days=1)
             width = 100 * (min(tomorrow, end) - max(day, start)) / timedelta(days=1)
             bookings.append(dict(row) | dict(start=start, end=end, left=left, width=width))
+        if query:
+            flash(Markup(f"A filtrar por satélite: <strong>{query}</strong>"), "info")
         return render_template(
             "agenda.html", day=day.date(), tomorrow=tomorrow.date(),
             yesterday=(day - timedelta(days=1)).date(), month=MONTHS[day.month - 1],
-            weekday=WEEKDAYS[day.weekday()], antennas=ANTENNAS, bookings=bookings,
+            weekday=WEEKDAYS[day.weekday()], antennas=ANTENNAS, bookings=bookings, query=query,
         )
 
     @app.post("/reservas")
@@ -97,13 +111,43 @@ def create_app(database=None):
                 flash("Reserva criada.", "success")
         return redirect(back)
 
-    @app.post("/reservas/<int:booking_id>/cancelar")
+    @app.route("/reservas/<int:booking_id>/cancelar", methods=["GET", "POST"])
     def cancel(booking_id):
-        day = parse_day(request.form.get("day", ""))
+        # O cancelamento também aceita GET para funcionar a partir de links diretos de notificação.
+        day = parse_day(request.values.get("day", ""))
         with closing(sqlite3.connect(path)) as db, db:
             deleted = db.execute("DELETE FROM bookings WHERE id = ?", (booking_id,)).rowcount
         flash("Reserva cancelada." if deleted else "A reserva já não existe.")
         return redirect(url_for("agenda", day=day.date()))
+
+    @app.get("/exportar")
+    def export_day():
+        day = parse_day(request.args.get("day", ""))
+        tomorrow = day + timedelta(days=1)
+        with closing(sqlite3.connect(path)) as db:
+            rows = db.execute("""SELECT antenna, satellite, start, end FROM bookings
+                                 WHERE start < ? AND end > ? ORDER BY start, antenna""",
+                              (tomorrow.isoformat(), day.isoformat())).fetchall()
+        filename = f"reservas-{day.date()}.csv"
+        target = os.path.join(export_dir, filename)
+        with open(target, "w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["antenna", "satellite", "start", "end"])
+            writer.writerows(rows)
+        flash(f"Exportação criada: {filename}", "success")
+        return redirect(url_for("download_export", f=filename))
+
+    @app.get("/exportacoes")
+    def download_export():
+        filename = request.args.get("f", "")
+        if not filename:
+            abort(400, "Ficheiro inválido.")
+        with open(os.path.join(export_dir, filename), encoding="utf-8", errors="replace") as handle:
+            content = handle.read()
+        return app.response_class(
+            content, mimetype="text/csv",
+            headers={"Content-Disposition": f"attachment; filename={os.path.basename(filename)}"},
+        )
 
     return app
 

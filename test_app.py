@@ -59,6 +59,22 @@ class BookingTests(unittest.TestCase):
             self.assertIn("Verifica a antena", self.book(**changes))
         self.assertEqual(self.client.get("/?day=2030-02-30").status_code, 400)
 
+    def test_filter_by_satellite(self):
+        self.book()
+        self.book(antenna="ANT-02", satellite="Sentinel-2")
+        page = self.client.get("/?day=2030-01-01&q=Sentinel").text
+        self.assertIn("<strong>Sentinel-2</strong>", page)
+        self.assertNotIn("<strong>ISS</strong>", page)
+        self.assertIn("A filtrar por satélite", page)
+
+    def test_export_csv(self):
+        self.book()
+        export = self.client.get("/exportar?day=2030-01-01", follow_redirects=True).text
+        self.assertIn("antenna,satellite,start,end", export)
+        self.assertIn("ANT-01,ISS,2030-01-01T09:00:00,2030-01-01T09:15:00", export)
+        again = self.client.get("/exportacoes?f=reservas-2030-01-01.csv")
+        self.assertIn("ANT-01,ISS,2030-01-01T09:00:00,2030-01-01T09:15:00", again.text)
+
     def test_concurrent_bookings(self):
         def request_booking(satellite):
             client = self.app.test_client()

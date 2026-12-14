@@ -45,6 +45,11 @@ nav a:hover { background:#eff7f4 }
 .list { border-top:1px solid var(--line); padding:22px 0 9px }
 h3 { font-size:17px; letter-spacing:-.4px; margin-bottom:8px }
 h3 span { background:#eaf3f0; border-radius:14px; padding:1px 9px; color:var(--green); font-size:13px }
+.export { margin-left:auto; color:var(--green); font-size:13px; font-weight:600; text-decoration:none }
+.export:hover { text-decoration:underline }
+.filter { display:flex; gap:8px; margin:4px 0 10px }
+.filter input { height:37px }
+.filter button { flex:none }
 .empty { flex-direction:column; padding:16px 0 25px; gap:4px }
 .empty svg { width:28px; height:28px; color:#70918b }
 article { justify-content:space-between; padding:14px 0; gap:14px; font-size:14px }

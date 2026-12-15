@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reservas de antenas | Ground Station</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script defer src="{{ url_for('static', filename='agenda.js') }}"></script>
+</head>
+<body>
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#{{ name }}"/></svg>
+{%- endmacro %}
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="dish" viewBox="0 0 24 24"><path d="M4 5a10 10 0 0 0 14 14ZM12 13l4-4M7 17l-3 5h11l-2-3M15 4a5 5 0 0 1 5 5M15 1a8 8 0 0 1 8 8"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10q0 4-8 12-8-8-8-12a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+  <symbol id="prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-11 5h4"/></symbol>
+</svg>
+<header><div class="wrap bar">
+  <div class="brand">{{ icon('dish') }} Ground Station</div>
+  <div class="time">{{ icon('clock') }} <time id="clock-text">UTC</time></div>
+</div></header>
+<section class="hero"><div class="wrap">
+  <div class="location">{{ icon('pin') }} Aveiro, Portugal <span>/</span> GS-01</div>
+  <h1>Reservas de antenas</h1>
+</div></section>
+<main class="wrap">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <div role="status" class="notice {{ category }}">{{ message }}</div>
+  {% endfor %}
+  <div class="layout">
+    <section class="card agenda">
+      <div class="date-row">
+        <div><h2>{{ day.day }} de {{ month }} de {{ day.year }}</h2><p>{{ weekday }}</p></div>
+        <nav aria-label="Escolher dia">
+          {% if yesterday.year >= 1900 %}<a aria-label="Dia anterior" href="{{ url_for('agenda', day=yesterday, q=query or None) }}">{{ icon('prev') }}</a>{% endif %}
+          <a href="{{ url_for('agenda', q=query or None) }}">Hoje</a>
+          {% if tomorrow.year <= 2100 %}<a aria-label="Dia seguinte" href="{{ url_for('agenda', day=tomorrow, q=query or None) }}">{{ icon('next') }}</a>{% endif %}
+        </nav>
+      </div>
+      <div class="chart" aria-label="Ocupação por antena em UTC">
+        <div class="axis"><small>UTC</small><div class="ticks">{% for hour in range(0,25,4) %}<span>{{ '%02d'|format(hour) }}</span>{% endfor %}</div></div>
+        {% for antenna in antennas %}
+        <div class="lane">
+          <strong>{{ icon('dish') }} {{ antenna }}</strong>
+          <div class="track">
+            {% for b in bookings if b.antenna == antenna %}
+            <a href="#b{{ b.id }}" class="slot" title="{{ b.satellite }} · {{ b.start.strftime('%H:%M') }} a {{ b.end.strftime('%H:%M') }}" aria-label="Ver reserva de {{ b.satellite }}" style="left:{{ b.left }}%;width:{{ b.width }}%"></a>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+        <div class="legend"><span>Livre</span><span>Reservado</span></div>
+      </div>
+      <div class="list">
+        <h3>Reservas do dia <span>{{ bookings|length }}</span><a class="export" href="{{ url_for('export_day', day=day) }}">Exportar CSV</a></h3>
+        <form method="get" class="filter" action="{{ url_for('agenda') }}">
+          <input type="hidden" name="day" value="{{ day }}">
+          <input type="search" name="q" value="{{ query }}" placeholder="Filtrar por satélite" aria-label="Filtrar por satélite">
+          <button type="submit">Pesquisar</button>
+        </form>
+        {% for b in bookings %}
+        <article id="b{{ b.id }}">
+          <div><strong>{{ b.satellite }}</strong><p>{{ b.antenna }}</p></div>
+          <div class="interval">{{ b.start.strftime('%H:%M') }}{% if b.start.date() < day %} (−1){% endif %} – {{ b.end.strftime('%H:%M') }}{% if b.end.date() > day %} (+1){% endif %}</div>
+          <form method="post" class="cancel" action="{{ url_for('cancel', booking_id=b.id) }}">
+            <input type="hidden" name="token" value="{{ session.token }}">
+            <input type="hidden" name="day" value="{{ day }}">
+            <button type="submit">Cancelar</button>
+          </form>
+        </article>
+        {% else %}
+        <div class="empty">{{ icon('calendar') }}<p>Não há reservas para este dia.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="card new">
+      <h2>Nova reserva</h2>
+      <form method="post" action="{{ url_for('reserve') }}">
+        <input type="hidden" name="token" value="{{ session.token }}">
+        <label>Satélite<input name="satellite" placeholder="Ex. ISS" maxlength="60" required></label>
+        <label>Antena<select name="antenna">{% for antenna in antennas %}<option>{{ antenna }}</option>{% endfor %}</select></label>
+        <label>Data<input type="date" name="day" value="{{ day }}" min="1900-01-01" max="2100-12-31" required></label>
+        <div class="pair">
+          <label>Início (UTC)<input type="time" name="start" required></label>
+          <label>Duração (min)<input type="number" name="minutes" min="1" max="1440" value="15" required></label>
+        </div>
+        <button class="primary" type="submit">{{ icon('plus') }} Criar reserva</button>
+      </form>
+    </section>
+  </div>
+</main>
+</body>
+</html>
